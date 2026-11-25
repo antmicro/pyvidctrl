@@ -1,4 +1,5 @@
 import curses
+import string
 
 
 def safe_addstr(window, y, x, string, attr=None):
@@ -397,3 +398,254 @@ class TabbedView(Widget):
         should_continue = self.widgets[self.selected].on_keypress(key)
         if should_continue:
             return super().on_keypress(key)
+
+
+class Cell:
+    """Single integer value edited by GridEditor, with its constraints"""
+
+    def __init__(self, value, minimum, maximum, step=1, default=None):
+        self.value = value
+        self.minimum = minimum
+        self.maximum = maximum
+        self.step = step or 1
+        self.default = value if default is None else default
+
+    def set(self, value):
+        self.value = int(max(self.minimum, min(self.maximum, value)))
+
+    def copy(self):
+        return Cell(self.default, self.minimum, self.maximum, self.step,
+                    self.default)
+
+
+class GridEditor(Widget):
+    """
+    Editor of a list of integer cells laid out in a grid.
+    It is meant to be drawn in place of the list of controls and to
+    receive all keypresses until it is closed.
+
+    Each row holds `row_len` cells or, when it is None, as many cells
+    as fit the width. `row_label(i)` returns the label of the row
+    starting with cell `i`, `cell_label(i)` the name of cell `i`.
+    Typing a number replaces the value of the selected cell.
+    When `resizable`, cells can be added and removed within
+    `min_cells` and `max_cells` limits.
+
+    Calls `on_close(values)` when changes are applied
+    and `on_close(None)` when they are discarded.
+    """
+
+    def __init__(
+        self,
+        title,
+        cells,
+        on_close,
+        row_len=None,
+        col_labels=None,
+        row_label=None,
+        cell_label=None,
+        read_only=False,
+        resizable=False,
+        min_cells=1,
+        max_cells=None,
+    ):
+        assert 0 < len(cells)
+        self.title = title
+        self.cells = cells
+        self.on_close = on_close
+        self.row_len = row_len
+        self.col_labels = col_labels
+        self.row_label = row_label or (lambda i: f"[{i}]")
+        self.cell_label = cell_label or (lambda i: f"[{i}]")
+        self.read_only = read_only
+        self.resizable = resizable and not read_only
+        self.min_cells = min_cells
+        self.max_cells = max_cells
+
+        self.selected = 0
+        self.input = None
+        self.message = ""
+        self.top_row = 0
+        self.left_col = 0
+        self.drawn_row_len = row_len or 1
+
+        self.cell_w = 1 + max(
+            len(str(v)) for c in cells
+            for v in (c.minimum, c.maximum, c.value))
+        if col_labels is not None:
+            self.cell_w = max(self.cell_w,
+                              1 + max(len(str(l)) for l in col_labels))
+
+    @property
+    def values(self):
+        return [c.value for c in self.cells]
+
+    @property
+    def cell(self):
+        return self.cells[self.selected]
+
+    def close(self, apply):
+        self.apply_input()
+        self.on_close(self.values if apply and not self.read_only else None)
+
+    def enter(self):
+        """Confirms typed number, or applies changes if not typing"""
+
+        if self.input is not None:
+            self.apply_input()
+        else:
+            self.close(apply=True)
+
+    def escape(self):
+        """Discards typed number, or discards changes if not typing"""
+
+        if self.input is not None:
+            self.input = None
+        else:
+            self.close(apply=False)
+
+    def move(self, delta):
+        self.apply_input()
+        self.selected = max(0, min(len(self.cells) - 1, self.selected + delta))
+
+    def prev(self):
+        self.move(-1)
+
+    def next(self):
+        self.move(+1)
+
+    def up(self):
+        self.move(-self.drawn_row_len)
+
+    def down(self):
+        self.move(+self.drawn_row_len)
+
+    def change(self, steps):
+        if not self.read_only:
+            self.input = None
+            self.cell.set(self.cell.value + steps * self.cell.step)
+
+    def set_min(self):
+        self.change(float("-inf"))
+
+    def set_max(self):
+        self.change(float("inf"))
+
+    def set_default(self):
+        if not self.read_only:
+            self.input = None
+            self.cell.set(self.cell.default)
+
+    def apply_input(self):
+        if self.input is None:
+            return
+
+        try:
+            self.cell.set(int(self.input))
+        except ValueError:
+            self.message = f"Invalid number: {self.input!r}"
+        self.input = None
+
+    def append(self):
+        """Inserts a new cell, with default value, after the selected one"""
+
+        if not self.resizable:
+            self.message = "Number of elements is fixed"
+        elif self.max_cells is not None and len(self.cells) >= self.max_cells:
+            self.message = f"At most {self.max_cells} elements allowed"
+        else:
+            self.apply_input()
+            self.cells.insert(self.selected + 1, self.cell.copy())
+            self.selected += 1
+
+    def remove(self):
+        """Removes the selected cell"""
+
+        if not self.resizable:
+            self.message = "Number of elements is fixed"
+        elif len(self.cells) <= self.min_cells:
+            self.message = f"At least {self.min_cells} elements required"
+        else:
+            self.input = None
+            del self.cells[self.selected]
+            self.selected = min(self.selected, len(self.cells) - 1)
+
+    def on_keypress(self, key):
+        """
+        Handles all the keys, so that they don't trigger
+        any actions of widgets hidden behind the editor
+        """
+
+        self.message = ""
+
+        if self.read_only:
+            pass
+        elif key in string.digits or (key == "-" and not self.input):
+            self.input = (self.input or "") + key
+            return
+        elif (key in ("\x7f", "\b", chr(curses.KEY_BACKSPACE))
+              and self.input is not None):
+            self.input = self.input[:-1]
+            return
+
+        super().on_keypress(key)
+
+    def draw(self, window, w, h, x, y, color):
+        hint = "⏎/Esc close" if self.read_only else "⏎ apply, Esc cancel"
+        Label(f"{self.title} ({hint})").draw(window, w, 1, x, y,
+                                             color | curses.A_BOLD)
+
+        label_w = len(self.row_label(len(self.cells) - 1)) + 1
+        fit = max(1, (w - label_w) // self.cell_w)
+        row_len = self.row_len or fit
+        self.drawn_row_len = row_len
+        visible_cols = min(row_len, fit)
+
+        # scroll horizontally, so that the selected cell is visible
+        col = self.selected % row_len
+        if col < self.left_col:
+            self.left_col = col
+        elif col >= self.left_col + visible_cols:
+            self.left_col = col - visible_cols + 1
+        self.left_col = min(self.left_col, row_len - visible_cols)
+        cols = range(self.left_col, self.left_col + visible_cols)
+
+        # scroll vertically, so that the selected cell is visible
+        body_h = max(1, h - 3)
+        row = self.selected // row_len
+        if row < self.top_row:
+            self.top_row = row
+        elif row >= self.top_row + body_h:
+            self.top_row = row - body_h + 1
+
+        col_labels = self.col_labels or range(row_len)
+        header = " " * label_w + "".join(
+            str(col_labels[c]).rjust(self.cell_w) for c in cols)
+        Label(header).draw(window, w, 1, x, y + 1, color | curses.A_DIM)
+
+        rows = (len(self.cells) + row_len - 1) // row_len
+        for r in range(self.top_row, min(rows, self.top_row + body_h)):
+            ry = y + 2 + r - self.top_row
+            Label(self.row_label(r * row_len)).draw(window, label_w, 1, x, ry,
+                                                    color | curses.A_DIM)
+            for i, c in enumerate(cols):
+                idx = r * row_len + c
+                if idx >= len(self.cells):
+                    break
+
+                text = str(self.cells[idx].value)
+                attr = color
+                if idx == self.selected:
+                    attr |= curses.A_REVERSE
+                    if self.input is not None:
+                        text = self.input + "_"
+                safe_addstr(window, ry, x + label_w + i * self.cell_w,
+                            text.rjust(self.cell_w), attr)
+
+        c = self.cell
+        info = (f"{self.cell_label(self.selected)} = {c.value}, "
+                f"min={c.minimum}, max={c.maximum}, step={c.step}, "
+                f"default={c.default}, elements={len(self.cells)}")
+        if self.message:
+            info += f" -- {self.message}"
+        Label(info).draw(window, w, 1, x, y + h - 1, color)

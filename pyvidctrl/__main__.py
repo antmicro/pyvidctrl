@@ -533,6 +533,34 @@ KeyBind(IntMenuCtrl, KEY_LEFT, IntMenuCtrl.prev, "previous choice", "←")
 KeyBind(IntMenuCtrl, "l", IntMenuCtrl.next, "next choice")
 KeyBind(IntMenuCtrl, KEY_RIGHT, IntMenuCtrl.next, "next choice", "→")
 
+KeyBind(GridEditor, "\n", GridEditor.enter, "apply number / apply changes",
+        "⏎")
+KeyBind(GridEditor, KEY_ESCAPE, GridEditor.escape,
+        "discard number / discard changes", "Esc")
+KeyBind(GridEditor, "h", GridEditor.prev, "previous element")
+KeyBind(GridEditor, KEY_LEFT, GridEditor.prev, "previous element", "←")
+KeyBind(GridEditor, "l", GridEditor.next, "next element")
+KeyBind(GridEditor, KEY_RIGHT, GridEditor.next, "next element", "→")
+KeyBind(GridEditor, "k", GridEditor.up, "element above")
+KeyBind(GridEditor, KEY_UP, GridEditor.up, "element above", "↑")
+KeyBind(GridEditor, "j", GridEditor.down, "element below")
+KeyBind(GridEditor, KEY_DOWN, GridEditor.down, "element below", "↓")
+KeyBind(GridEditor, "u", lambda s: s.change(-1), "decrease value by step")
+KeyBind(GridEditor, ",", lambda s: s.change(-1), "decrease value by step")
+KeyBind(GridEditor, "p", lambda s: s.change(+1), "increase value by step")
+KeyBind(GridEditor, ".", lambda s: s.change(+1), "increase value by step")
+KeyBind(GridEditor, "U", lambda s: s.change(-10), "decrease value by 10 steps")
+KeyBind(GridEditor, "<", lambda s: s.change(-10), "decrease value by 10 steps")
+KeyBind(GridEditor, "P", lambda s: s.change(+10), "increase value by 10 steps")
+KeyBind(GridEditor, ">", lambda s: s.change(+10), "increase value by 10 steps")
+KeyBind(GridEditor, "^", GridEditor.set_min, "set value to minimum")
+KeyBind(GridEditor, KEY_HOME, GridEditor.set_min, "set value to minimum", "⇤")
+KeyBind(GridEditor, "$", GridEditor.set_max, "set value to maximum")
+KeyBind(GridEditor, KEY_END, GridEditor.set_max, "set value to maximum", "⇥")
+KeyBind(GridEditor, "d", GridEditor.set_default, "reset to default")
+KeyBind(GridEditor, "a", GridEditor.append, "append element")
+KeyBind(GridEditor, "x", GridEditor.remove, "remove element")
+
 
 def main():
     parser = argparse.ArgumentParser(
