@@ -429,6 +429,7 @@ class StringCtrl(CtrlWidget):
 
     String type controls use minimum and maximum fields to limit
     number of characters stored.
+    The limits are expressed in bytes of the UTF-8 encoded text.
     When upper limit is reached, then further keys are ignored
     (except Enter and Escape).
     When minimum number of characters is not present, then spaces
@@ -460,13 +461,12 @@ class StringCtrl(CtrlWidget):
 
     @value.setter
     def value(self, value):
-        value = str(value)
-        if len(value) < self.ctrl.minimum:
-            value = " " * self.ctrl.minimum
+        value = str(value).encode("utf-8")
+        value += b" " * (self.ctrl.minimum - len(value))
 
         ectrl = v4l2_ext_control()
         ectrl.id = self.ctrl.id
-        ectrl.string = value.encode("utf-8")
+        ectrl.string = value
         ectrl.size = self.ctrl.elem_size
 
         ectrls = v4l2_ext_controls()
@@ -491,8 +491,9 @@ class StringCtrl(CtrlWidget):
         elif in_edit and key == KEY_ESCAPE:
             self.text_field.abort()
         elif in_edit:
-            if len(self.text_field.buffer) < self.ctrl.maximum:
-                self.text_field.buffer += key
+            buffer = self.text_field.buffer + key
+            if len(buffer.encode("utf-8")) <= self.ctrl.maximum:
+                self.text_field.buffer = buffer
         elif key == "\n":
             self.text_field.edit()
         else:
