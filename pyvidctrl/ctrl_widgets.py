@@ -148,6 +148,10 @@ class CtrlWidget(Row):
             ret.append("execute on write")
         if flags & V4L2_CTRL_FLAG_MODIFY_LAYOUT:
             ret.append("modify layout")
+        if flags & V4L2_CTRL_FLAG_DYNAMIC_ARRAY:
+            ret.append("dynamic array")
+        if flags & V4L2_CTRL_FLAG_HAS_WHICH_MIN_MAX:
+            ret.append("has min max")
 
         return ", ".join(ret)
 
