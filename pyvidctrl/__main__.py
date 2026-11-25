@@ -44,7 +44,9 @@ def is_valid_device(device):
 
 
 def query_v4l2_ctrls(dev):
-    ctrl_id = V4L2_CTRL_FLAG_NEXT_CTRL
+    # NEXT_COMPOUND is needed to also enumerate array and compound controls
+    next_flags = V4L2_CTRL_FLAG_NEXT_CTRL | V4L2_CTRL_FLAG_NEXT_COMPOUND
+    ctrl_id = next_flags
     current_class = "User Controls"
     controls = {current_class: []}
 
@@ -63,7 +65,7 @@ def query_v4l2_ctrls(dev):
 
         controls[current_class].append(ctrl)
 
-        ctrl_id = ctrl.id | V4L2_CTRL_FLAG_NEXT_CTRL
+        ctrl_id = ctrl.id | next_flags
 
     return controls
 
@@ -131,11 +133,7 @@ class App(Widget):
         for name, ctrls in self.ctrls.items():
             ctrl_widgets = []
             for ctrl in ctrls:
-                try:
-                    ctrl_widgets.append(CtrlWidget.create(device, ctrl))
-                except KeyError:
-                    # XXX quietly skip unsupported control types
-                    continue
+                ctrl_widgets.append(CtrlWidget.create(device, ctrl))
             if 0 < len(ctrl_widgets):
                 video_controllers.append(VideoController(device, ctrl_widgets))
                 tab_titles.append(name)

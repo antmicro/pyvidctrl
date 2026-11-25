@@ -39,6 +39,9 @@ class CtrlWidget(Row):
         on type of the passed ctrl
         """
 
+        if ctrl.nr_of_dims > 0:
+            return UnsupportedCtrl(device, ctrl)
+
         return {
             V4L2_CTRL_TYPE_INTEGER: IntCtrl,
             V4L2_CTRL_TYPE_BOOLEAN: BoolCtrl,
@@ -49,7 +52,7 @@ class CtrlWidget(Row):
             V4L2_CTRL_TYPE_STRING: StringCtrl,
             V4L2_CTRL_TYPE_BITMASK: BitmaskCtrl,
             V4L2_CTRL_TYPE_INTEGER_MENU: IntMenuCtrl,
-        }[ctrl.type](device, ctrl)
+        }.get(ctrl.type, UnsupportedCtrl)(device, ctrl)
 
     @property
     def value(self):
@@ -722,5 +725,45 @@ class IntMenuCtrl(MenuCtrl):
             f"{maximum=}",
             f"{default=}",
             f"{value=}",
+            f"{flags=}",
+        )))
+
+
+class UnsupportedCtrl(CtrlWidget):
+    """
+    Widget for controls of types that cannot be displayed or edited,
+    e.g. stateless codec parameters. Shows the type of the control,
+    so that it doesn't silently disappear from the list.
+    """
+
+    def __init__(self, device, ctrl):
+        super().__init__(device, ctrl)
+        self.widgets[2] = Label(f"Unsupported type 0x{ctrl.type:x}",
+                                align="center")
+
+    @property
+    def value(self):
+        return None
+
+    @value.setter
+    def value(self, value):
+        pass
+
+    @property
+    def is_storable(self):
+        return False
+
+    @property
+    def is_settable(self):
+        return False
+
+    @property
+    def statusline(self):
+        dims = "".join(f"[{d}]" for d in self.ctrl.dims[:self.ctrl.nr_of_dims])
+        flags = self.get_flags_str()
+        return Label(", ".join((
+            f"type=0x{self.ctrl.type:x}",
+            f"{dims=}",
+            f"elem_size={self.ctrl.elem_size}",
             f"{flags=}",
         )))
