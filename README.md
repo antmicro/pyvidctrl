@@ -32,7 +32,34 @@ Features vi-like keybindings.
 |L / ⇧ →| increase value by 10%                                    |
 | ^ / ⇤ | set value to minimum                                     |
 | $ / ⇥ | set value to maximum                                     |
-|   ⏎   | negate value / click button                              |
+|   ⏎   | negate value / click button / open editor                |
+
+### Array and compound controls
+
+Array controls (e.g. U8, U16, U32 arrays) and compound controls (rectangle, area) are shown as a summary of their values.
+Pressing ⏎ opens an editor in place of the list of controls, with the last dimension of the array laid out as columns.
+Changes are written to the device only when they are applied.
+
+|  Key  | Function                                                 |
+|-------|----------------------------------------------------------|
+| h / ← | select previous element                                  |
+| l / → | select next element                                      |
+| k / ↑ | select element above                                     |
+| j / ↓ | select element below                                     |
+| u / , | decrease value by step                                   |
+| p / . | increase value by step                                   |
+| U / < | decrease value by 10 steps                               |
+| P / > | increase value by 10 steps                               |
+| ^ / ⇤ | set value to minimum                                     |
+| $ / ⇥ | set value to maximum                                     |
+|   d   | reset value to default                                   |
+| 0-9 - | type in a value, confirm it with ⏎, discard it with Esc  |
+|   a   | append element (dynamic arrays only)                     |
+|   x   | remove element (dynamic arrays only)                     |
+|   ⏎   | apply changes and close the editor                       |
+|  Esc  | discard changes and close the editor                     |
+
+Resetting all controls to default (D) and restoring stored values (-r) skip buttons, as well as read-only and inactive controls.
 
 
 ## Command Line Options
