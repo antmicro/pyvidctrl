@@ -266,7 +266,7 @@ class MenuCtrl(CtrlWidget):
             querymenu.index = i
             try:
                 ioctl(device, VIDIOC_QUERYMENU, querymenu)
-                options[i] = querymenu.name.decode("utf-8")
+                options[i] = self.menu_item(querymenu)
             except OSError:
                 # querymenu can fail for given index, but there can
                 # still be more valid indexes
@@ -274,6 +274,13 @@ class MenuCtrl(CtrlWidget):
 
         self.menu = Menu(options)
         self.widgets[2] = self.menu
+
+    @staticmethod
+    def menu_item(querymenu):
+        """Returns displayed text of the queried menu item"""
+
+        # drivers don't always use valid UTF-8 in menu item names
+        return querymenu.name.decode("utf-8", errors="replace")
 
     def next(self):
         """Selects next option"""
@@ -691,29 +698,12 @@ class BitmaskCtrl(CtrlWidget):
 class IntMenuCtrl(MenuCtrl):
     """
     IntegerMenu type control widget
-    Just like MenuCtrl, but doesn't decode text representations
-    of its values, as they are numbers.
+    Just like MenuCtrl, but its items are 64-bit numbers instead of text.
     """
 
-    def __init__(self, device, ctrl):
-        super().__init__(device, ctrl)
-
-        querymenu = v4l2_querymenu()
-        querymenu.id = ctrl.id
-
-        options = {}
-        for i in range(ctrl.minimum, ctrl.maximum + 1):
-            querymenu.index = i
-            try:
-                ioctl(device, VIDIOC_QUERYMENU, querymenu)
-                options[i] = int.from_bytes(querymenu.name, "little")
-            except OSError:
-                # querymenu can fail for given index, but there can
-                # still be more valid indexes
-                pass
-
-        self.menu = Menu(options)
-        self.widgets[2] = self.menu
+    @staticmethod
+    def menu_item(querymenu):
+        return querymenu.value
 
     @property
     def statusline(self):
