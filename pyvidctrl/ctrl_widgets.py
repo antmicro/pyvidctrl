@@ -114,6 +114,11 @@ class CtrlWidget(Row):
                 (V4L2_CTRL_FLAG_DISABLED | V4L2_CTRL_FLAG_GRABBED
                  | V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_INACTIVE))
 
+    def reset_to_default(self):
+        """Sets the control to its default value"""
+
+        self.value = self.ctrl.default
+
     def update(self):
         """
         Updates child widgets with its value
@@ -455,14 +460,21 @@ class StringCtrl(CtrlWidget):
         self.text_field = TextField(self.value)
         self.widgets[2] = self.text_field
 
-    @property
-    def value(self):
+    def get_string(self, which=V4L2_CTRL_WHICH_CUR_VAL):
+        """
+        Returns current value of the control, or other one depending on
+        `which` (e.g. V4L2_CTRL_WHICH_DEF_VAL for the default value)
+        """
+
+        buf = ctypes.create_string_buffer(self.ctrl.elem_size)
+
         ectrl = v4l2_ext_control()
         ectrl.id = self.ctrl.id
         ectrl.size = self.ctrl.elem_size
-        ectrl.string = bytes(self.ctrl.maximum + 1)
+        ectrl.ptr = ctypes.addressof(buf)
 
         ectrls = v4l2_ext_controls()
+        ectrls.which = which
         ectrls.controls = ctypes.pointer(ectrl)
         ectrls.count = 1
 
@@ -471,7 +483,16 @@ class StringCtrl(CtrlWidget):
         except OSError:
             return None
 
-        return ectrl.string.decode("utf-8")
+        return buf.value.decode("utf-8", errors="replace")
+
+    @property
+    def value(self):
+        return self.get_string()
+
+    def reset_to_default(self):
+        default = self.get_string(V4L2_CTRL_WHICH_DEF_VAL)
+        if default is not None:
+            self.value = default
 
     @value.setter
     def value(self, value):
@@ -517,7 +538,7 @@ class StringCtrl(CtrlWidget):
     def statusline(self):
         minimum = self.ctrl.minimum
         maximum = self.ctrl.maximum
-        default = self.ctrl.default
+        default = self.get_string(V4L2_CTRL_WHICH_DEF_VAL)
         value = self.value
         flags = self.get_flags_str()
         return Label(", ".join((

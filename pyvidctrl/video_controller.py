@@ -86,12 +86,12 @@ class VideoController(Widget):
     def set_default_selected(self):
         c = self.ctrls[self.selected_ctrl]
         if c.is_settable:
-            c.value = c.ctrl.default
+            c.reset_to_default()
 
     def set_default_all(self):
         for c in self.ctrls:
             if c.is_settable:
-                c.value = c.ctrl.default
+                c.reset_to_default()
 
     def get_format(self, ctrl):
         """Returns format specific to the CtrlWidget class."""
