@@ -59,6 +59,8 @@ class CtrlWidget(Row):
             V4L2_CTRL_TYPE_STRING: StringCtrl,
             V4L2_CTRL_TYPE_BITMASK: BitmaskCtrl,
             V4L2_CTRL_TYPE_INTEGER_MENU: IntMenuCtrl,
+            V4L2_CTRL_TYPE_RECT: RectCtrl,
+            V4L2_CTRL_TYPE_AREA: AreaCtrl,
         }.get(ctrl.type, UnsupportedCtrl)(device, ctrl)
 
     @property
@@ -864,7 +866,7 @@ class CompoundCtrl(CtrlWidget):
     def value(self, value):
         try:
             self.transfer(VIDIOC_S_EXT_CTRLS, self.to_buffer(value))
-        except (OSError, TypeError, ValueError):
+        except (OSError, KeyError, TypeError, ValueError):
             # can fail as some controls can be read-only, or the value
             # (e.g. from a config file) can be incompatible
             return
@@ -1012,3 +1014,115 @@ class ArrayCtrl(CompoundCtrl):
             f"{default=}",
             f"{flags=}",
         )))
+
+
+class StructCtrl(CompoundCtrl):
+    """
+    Base widget for controls holding a structure of integers,
+    given as a ctypes Structure in STRUCT. Fields are edited
+    in a single row of a GridEditor. Values are stored as
+    dictionaries of fields.
+    """
+
+    STRUCT = None
+    TYPE_NAME = None
+
+    @property
+    def fields(self):
+        return [name for name, _ in self.STRUCT._fields_]
+
+    def make_buffer(self):
+        return self.STRUCT()
+
+    def from_buffer(self, buf, size):
+        return {f: getattr(buf, f) for f in self.fields}
+
+    def to_buffer(self, value):
+        return self.STRUCT(**{f: value[f] for f in self.fields})
+
+    def from_cells(self, values):
+        return dict(zip(self.fields, values))
+
+    def limits(self):
+        """Returns minimum and maximum values reported by the driver"""
+
+        if not self.ctrl.flags & V4L2_CTRL_FLAG_HAS_WHICH_MIN_MAX:
+            return None, None
+
+        return (self.get(V4L2_CTRL_WHICH_MIN_VAL),
+                self.get(V4L2_CTRL_WHICH_MAX_VAL))
+
+    def type_limits(self, field):
+        """Returns minimum and maximum values allowed by the field type"""
+
+        ctype = dict(self.STRUCT._fields_)[field]
+        bits = ctypes.sizeof(ctype) * 8
+        if ctype(-1).value < 0:
+            return -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+        return 0, (1 << bits) - 1
+
+    def make_editor(self, value):
+        minimum, maximum = self.limits()
+        default = self.get(V4L2_CTRL_WHICH_DEF_VAL) or value
+
+        cells = []
+        for f in self.fields:
+            lo, hi = self.type_limits(f)
+            # Limits reported for compound controls aren't enforced by the
+            # kernel and aren't always meaningful for all of the fields,
+            # e.g. maximum left of 0 with default left of 200,
+            # so use them only if they are consistent with the values.
+            if (minimum is not None and maximum is not None
+                    and minimum[f] <= value[f] <= maximum[f]
+                    and minimum[f] <= default[f] <= maximum[f]):
+                lo, hi = minimum[f], maximum[f]
+            cells.append(Cell(value[f], lo, hi, 1, default[f]))
+
+        return GridEditor(
+            f"{self.name}: {self.TYPE_NAME}",
+            cells,
+            self.close_editor,
+            row_len=len(cells),
+            col_labels=self.fields,
+            row_label=lambda i: "",
+            cell_label=lambda i: self.fields[i],
+            read_only=self.read_only,
+        )
+
+    @property
+    def statusline(self):
+        info = [f"type={self.TYPE_NAME}"]
+        value = self.value
+        if value is not None:
+            info.append(f"value={self.summarize(value)}")
+        default = self.get(V4L2_CTRL_WHICH_DEF_VAL)
+        if default is not None:
+            info.append(f"default={self.summarize(default)}")
+        minimum, maximum = self.limits()
+        if minimum is not None and maximum is not None:
+            info.append(f"minimum={self.summarize(minimum)}")
+            info.append(f"maximum={self.summarize(maximum)}")
+        flags = self.get_flags_str()
+        info.append(f"{flags=}")
+        return Label(", ".join(info))
+
+
+class RectCtrl(StructCtrl):
+    """Rectangle control widget"""
+
+    STRUCT = v4l2_rect
+    TYPE_NAME = "Rect"
+
+    def summarize(self, value):
+        return (f"({value['left']},{value['top']})/"
+                f"{value['width']}x{value['height']}")
+
+
+class AreaCtrl(StructCtrl):
+    """Area control widget"""
+
+    STRUCT = v4l2_area
+    TYPE_NAME = "Area"
+
+    def summarize(self, value):
+        return f"{value['width']}x{value['height']}"

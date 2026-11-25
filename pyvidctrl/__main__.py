@@ -534,6 +534,8 @@ KeyBind(IntMenuCtrl, "l", IntMenuCtrl.next, "next choice")
 KeyBind(IntMenuCtrl, KEY_RIGHT, IntMenuCtrl.next, "next choice", "→")
 
 KeyBind(ArrayCtrl, "\n", ArrayCtrl.open_editor, "edit array", "⏎")
+KeyBind(RectCtrl, "\n", RectCtrl.open_editor, "edit rectangle", "⏎")
+KeyBind(AreaCtrl, "\n", AreaCtrl.open_editor, "edit area", "⏎")
 
 KeyBind(GridEditor, "\n", GridEditor.enter, "apply number / apply changes",
         "⏎")
