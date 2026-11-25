@@ -76,16 +76,48 @@ class CtrlWidget(Row):
             # both explicitly (by setting flag) or implicitly
             return
 
+    def query(self):
+        """Re-queries entire control to update its flags"""
+
+        ctrl = v4l2_query_ext_ctrl()
+        ctrl.id = self.ctrl.id
+        ioctl(self.device, VIDIOC_QUERY_EXT_CTRL, ctrl)
+        self.ctrl = ctrl
+
+    @property
+    def is_storable(self):
+        """
+        Whether the control holds a value worth storing in a config file.
+        Buttons have no value, write-only controls cannot be read and
+        read-only controls cannot be restored.
+        """
+
+        return (self.ctrl.type != V4L2_CTRL_TYPE_BUTTON
+                and not self.ctrl.flags &
+                (V4L2_CTRL_FLAG_WRITE_ONLY | V4L2_CTRL_FLAG_READ_ONLY))
+
+    @property
+    def is_settable(self):
+        """
+        Whether the control can be safely set as part of a bulk operation
+        (resetting to defaults, restoring). Buttons are excluded, as any
+        write to them performs their action, regardless of the value.
+        Flags are re-queried first, as they can depend on other controls.
+        """
+
+        self.query()
+        return (self.ctrl.type != V4L2_CTRL_TYPE_BUTTON
+                and not self.ctrl.flags &
+                (V4L2_CTRL_FLAG_DISABLED | V4L2_CTRL_FLAG_GRABBED
+                 | V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_INACTIVE))
+
     def update(self):
         """
         Updates child widgets with its value
         Also re-query entire control to update flags
         """
 
-        ctrl = v4l2_query_ext_ctrl()
-        ctrl.id = self.ctrl.id
-        ioctl(self.device, VIDIOC_QUERY_EXT_CTRL, ctrl)
-        self.ctrl = ctrl
+        self.query()
 
         v = self.value
         for w in self.widgets:

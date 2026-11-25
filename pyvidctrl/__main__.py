@@ -223,7 +223,7 @@ class App(Widget):
             "name": cw.name,
             "type": cw.ctrl.type,
             "value": cw.value,
-        } for cw in flattened_cw]
+        } for cw in flattened_cw if cw.is_storable]
 
         with open(fname, "w") as fd:
             json.dump(config, fd, indent=4)
@@ -255,14 +255,20 @@ class App(Widget):
 
         for c in config:
             cw = id_cw_mapping.get(c["id"], None)
-            if cw is not None:
-                cw.value = c["value"]
-            else:
+            if cw is None:
                 print(
                     "Couldn't restore value of",
                     c["name"],
                     f"control (id: {c['id']})",
                 )
+            elif not cw.is_settable:
+                print(
+                    "Skipping",
+                    c["name"],
+                    "control, as it is a button, read-only or inactive",
+                )
+            else:
+                cw.value = c["value"]
 
         return 0
 
