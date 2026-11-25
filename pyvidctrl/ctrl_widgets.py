@@ -452,7 +452,8 @@ class StringCtrl(CtrlWidget):
     When upper limit is reached, then further keys are ignored
     (except Enter and Escape).
     When minimum number of characters is not present, then spaces
-    are appended at the end.
+    are appended at the end. Spaces are also appended so that the number
+    of characters above minimum is a multiple of step, as required.
     """
 
     def __init__(self, device, ctrl):
@@ -498,6 +499,9 @@ class StringCtrl(CtrlWidget):
     def value(self, value):
         value = str(value).encode("utf-8")
         value += b" " * (self.ctrl.minimum - len(value))
+        if self.ctrl.step > 1:
+            value += b" " * (-(len(value) - self.ctrl.minimum) %
+                             self.ctrl.step)
 
         ectrl = v4l2_ext_control()
         ectrl.id = self.ctrl.id
