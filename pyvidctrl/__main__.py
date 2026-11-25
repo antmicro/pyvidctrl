@@ -121,6 +121,7 @@ class App(Widget):
     def __init__(self, device):
         self.running = True
         self.in_help = False
+        self.help_offset = 0
 
         self.device = device
         self.ctrls = query_ctrls(device)
@@ -164,6 +165,7 @@ class App(Widget):
 
     def help(self):
         self.in_help = not self.in_help
+        self.help_offset = 0
 
     def draw_help(self, window, w, h, x, y, color):
         keys = {}
@@ -172,9 +174,23 @@ class App(Widget):
             if kb.help_text not in help_texts:
                 help_texts.append(kb.help_text)
 
-        for i, (key, help_texts) in enumerate(keys.items(), y):
-            Label(f"{key:^3} - {' / '.join(help_texts)}").draw(
-                window, w, h, x, i, color)
+        lines = [
+            f"{key:^3} - {' / '.join(help_texts)}"
+            for key, help_texts in keys.items()
+        ]
+
+        if len(lines) > h:
+            # reserve last line for the scrolling hint
+            h = max(1, h - 1)
+            self.help_offset = max(0, min(self.help_offset, len(lines) - h))
+            Label("j/k, ↓/↑ - scroll help").draw(window, w, 1, x, y + h,
+                                                 color | curses.A_REVERSE)
+        else:
+            self.help_offset = 0
+
+        visible = lines[self.help_offset:self.help_offset + h]
+        for i, line in enumerate(visible, y):
+            Label(line).draw(window, w, 1, x, i, color)
 
     def draw(self):
         h, w = self.win.getmaxyx()
@@ -197,6 +213,16 @@ class App(Widget):
         self.video_controller_tabs.draw(self.win, w - 6, h - 2, 3, 2)
 
     def on_keypress(self, key):
+        if self.in_help:
+            # scroll help, don't let keys reach controls hidden behind it
+            if key in ("j", chr(KEY_DOWN)):
+                self.help_offset += 1
+            elif key in ("k", chr(KEY_UP)):
+                self.help_offset = max(0, self.help_offset - 1)
+            else:
+                return super().on_keypress(key)
+            return
+
         should_continue = True
         if hasattr(self, "video_controller_tabs"):
             should_continue = self.video_controller_tabs.on_keypress(key)
