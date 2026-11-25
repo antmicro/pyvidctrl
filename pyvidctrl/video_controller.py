@@ -21,6 +21,15 @@ class VideoController(Widget):
         """Draws each widget on every other line."""
 
         assert 0 <= self.selected_ctrl < len(self.ctrls)
+
+        selected = self.ctrls[self.selected_ctrl]
+        if selected.editor is not None:
+            # editor of the selected control replaces the list
+            selected.editor.draw(window, w, h, x, y, curses.A_NORMAL)
+            if CtrlWidget.show_statusline:
+                selected.draw_statusline(window)
+            return
+
         self.visible_ctrls = slice(self.visible_ctrls.start,
                                    self.visible_ctrls.start + h // 2)
 

@@ -533,6 +533,8 @@ KeyBind(IntMenuCtrl, KEY_LEFT, IntMenuCtrl.prev, "previous choice", "←")
 KeyBind(IntMenuCtrl, "l", IntMenuCtrl.next, "next choice")
 KeyBind(IntMenuCtrl, KEY_RIGHT, IntMenuCtrl.next, "next choice", "→")
 
+KeyBind(ArrayCtrl, "\n", ArrayCtrl.open_editor, "edit array", "⏎")
+
 KeyBind(GridEditor, "\n", GridEditor.enter, "apply number / apply changes",
         "⏎")
 KeyBind(GridEditor, KEY_ESCAPE, GridEditor.escape,

@@ -1,4 +1,5 @@
 import curses
+import math
 import string
 from fcntl import ioctl
 
@@ -20,6 +21,9 @@ class CtrlWidget(Row):
 
     show_statusline = False
 
+    # GridEditor shown in place of the list of controls, if any
+    editor = None
+
     def __init__(self, device, ctrl):
         self.device = device
         self.ctrl = ctrl
@@ -39,6 +43,9 @@ class CtrlWidget(Row):
         on type of the passed ctrl
         """
 
+        if ctrl.type in ArrayCtrl.ELEMENT_TYPES and (
+                ctrl.nr_of_dims > 0 or ctrl.type >= V4L2_CTRL_COMPOUND_TYPES):
+            return ArrayCtrl(device, ctrl)
         if ctrl.nr_of_dims > 0:
             return UnsupportedCtrl(device, ctrl)
 
@@ -790,5 +797,218 @@ class UnsupportedCtrl(CtrlWidget):
             f"type=0x{self.ctrl.type:x}",
             f"{dims=}",
             f"elem_size={self.ctrl.elem_size}",
+            f"{flags=}",
+        )))
+
+
+class CompoundCtrl(CtrlWidget):
+    """
+    Base widget for controls holding multiple integer values,
+    i.e. arrays and structures. Shows a summary of the value
+    and opens a GridEditor on Enter. The edited value is written
+    to the device when changes are applied in the editor.
+
+    Subclasses implement:
+    - `make_buffer()` returning a ctypes object to read the payload into,
+    - `from_buffer(buf, size)` and `to_buffer(value)` converting
+      between the payload and the value (as stored in config files),
+    - `make_editor(value)` returning a GridEditor for the value,
+    - `from_cells(values)` converting values of the editor's cells,
+    - `summarize(value)` returning text displayed in the list.
+    """
+
+    def __init__(self, device, ctrl):
+        super().__init__(device, ctrl)
+        self.summary = Label("", align="center")
+        self.widgets[2] = self.summary
+
+    @property
+    def read_only(self):
+        return bool(self.ctrl.flags & V4L2_CTRL_FLAG_READ_ONLY)
+
+    def transfer(self, request, buf, which=V4L2_CTRL_WHICH_CUR_VAL):
+        """Gets or sets the payload, returns its size. Raises OSError."""
+
+        ectrl = v4l2_ext_control()
+        ectrl.id = self.ctrl.id
+        ectrl.size = ctypes.sizeof(buf)
+        ectrl.ptr = ctypes.addressof(buf)
+
+        ectrls = v4l2_ext_controls()
+        ectrls.which = which
+        ectrls.controls = ctypes.pointer(ectrl)
+        ectrls.count = 1
+
+        ioctl(self.device, request, ectrls)
+        return ectrl.size
+
+    def get(self, which=V4L2_CTRL_WHICH_CUR_VAL):
+        """
+        Returns current value of the control, or other one depending on
+        `which` (e.g. V4L2_CTRL_WHICH_DEF_VAL for the default value)
+        """
+
+        buf = self.make_buffer()
+        try:
+            size = self.transfer(VIDIOC_G_EXT_CTRLS, buf, which)
+        except OSError:
+            return None
+
+        return self.from_buffer(buf, size)
+
+    @property
+    def value(self):
+        return self.get()
+
+    @value.setter
+    def value(self, value):
+        try:
+            self.transfer(VIDIOC_S_EXT_CTRLS, self.to_buffer(value))
+        except (OSError, TypeError, ValueError):
+            # can fail as some controls can be read-only, or the value
+            # (e.g. from a config file) can be incompatible
+            return
+
+    def reset_to_default(self):
+        default = self.get(V4L2_CTRL_WHICH_DEF_VAL)
+        if default is not None:
+            self.value = default
+
+    def update(self):
+        self.query()
+        value = self.value
+        self.summary.text = "?" if value is None else self.summarize(value)
+
+    def open_editor(self):
+        value = self.value
+        if value is not None:
+            self.editor = self.make_editor(value)
+
+    def close_editor(self, values):
+        if values is not None:
+            try:
+                buf = self.to_buffer(self.from_cells(values))
+                self.transfer(VIDIOC_S_EXT_CTRLS, buf)
+            except OSError as e:
+                # keep the editor open, so that changes aren't lost
+                self.editor.message = f"Failed to apply: {e.strerror}"
+                return
+
+        self.editor = None
+
+    def on_keypress(self, key):
+        if self.editor is not None:
+            # editor consumes all the keys
+            self.editor.on_keypress(key)
+            return
+
+        return super().on_keypress(key)
+
+
+class ArrayCtrl(CompoundCtrl):
+    """
+    Array of integers control widget
+    Shows dimensions and elements of the array, which can be edited
+    in a GridEditor, with the last dimension laid out as columns.
+    Elements can be added and removed in dynamic arrays.
+    """
+
+    ELEMENT_TYPES = {
+        V4L2_CTRL_TYPE_INTEGER: ("S32", ctypes.c_int32),
+        V4L2_CTRL_TYPE_INTEGER64: ("S64", ctypes.c_int64),
+        V4L2_CTRL_TYPE_U8: ("U8", ctypes.c_uint8),
+        V4L2_CTRL_TYPE_U16: ("U16", ctypes.c_uint16),
+        V4L2_CTRL_TYPE_U32: ("U32", ctypes.c_uint32),
+    }
+
+    # number of elements shown in the summary
+    SUMMARY_ELEMS = 64
+
+    def __init__(self, device, ctrl):
+        super().__init__(device, ctrl)
+        self.type_name, self.ctype = ArrayCtrl.ELEMENT_TYPES[ctrl.type]
+        self.dims = list(ctrl.dims[:ctrl.nr_of_dims]) or [1]
+
+    @property
+    def is_dynamic(self):
+        return bool(self.ctrl.flags & V4L2_CTRL_FLAG_DYNAMIC_ARRAY)
+
+    @property
+    def dims_str(self):
+        return "".join(f"[{d}]" for d in self.dims)
+
+    def index(self, i):
+        """Returns indexes of the element at position `i`"""
+
+        idx = []
+        for d in reversed(self.dims):
+            idx.append(i % d)
+            i //= d
+        return idx[::-1]
+
+    def make_buffer(self):
+        # dynamic arrays can be resized up to their full dimensions
+        n = math.prod(self.dims) if self.is_dynamic else self.ctrl.elems
+        return (self.ctype * n)()
+
+    def from_buffer(self, buf, size):
+        return list(buf[:size // ctypes.sizeof(self.ctype)])
+
+    def to_buffer(self, value):
+        value = list(value)
+        if not self.is_dynamic and len(value) != self.ctrl.elems:
+            raise ValueError(f"Expected {self.ctrl.elems} elements")
+        return (self.ctype * len(value))(*value)
+
+    def from_cells(self, values):
+        return values
+
+    def summarize(self, value):
+        text = ", ".join(map(str, value[:ArrayCtrl.SUMMARY_ELEMS]))
+        if len(value) > ArrayCtrl.SUMMARY_ELEMS:
+            text += ", …"
+        return f"{self.type_name}{self.dims_str}: {text}"
+
+    def make_editor(self, value):
+        c = self.ctrl
+        cells = [
+            Cell(v, c.minimum, c.maximum, c.step, c.default) for v in value
+        ]
+
+        if len(self.dims) > 1:
+            row_len = self.dims[-1]
+            row_label = lambda i: "".join(f"[{x}]" for x in self.index(i)[:-1])
+        else:
+            # one dimensional arrays are wrapped to fit the screen
+            row_len = None
+            row_label = lambda i: f"[{i}]"
+
+        return GridEditor(
+            f"{self.name}: {self.type_name}{self.dims_str}",
+            cells,
+            self.close_editor,
+            row_len=row_len,
+            row_label=row_label,
+            cell_label=lambda i: "".join(f"[{x}]" for x in self.index(i)),
+            read_only=self.read_only,
+            resizable=self.is_dynamic,
+            max_cells=math.prod(self.dims),
+        )
+
+    @property
+    def statusline(self):
+        minimum = self.ctrl.minimum
+        maximum = self.ctrl.maximum
+        step = self.ctrl.step
+        default = self.ctrl.default
+        flags = self.get_flags_str()
+        return Label(", ".join((
+            f"type={self.type_name} Array",
+            f"dims={self.dims_str}",
+            f"elems={self.ctrl.elems}",
+            f"{minimum=}",
+            f"{maximum=}",
+            f"{step=}",
+            f"{default=}",
             f"{flags=}",
         )))
