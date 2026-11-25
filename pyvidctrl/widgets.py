@@ -597,7 +597,7 @@ class GridEditor(Widget):
 
         label_w = len(self.row_label(len(self.cells) - 1)) + 1
         fit = max(1, (w - label_w) // self.cell_w)
-        row_len = self.row_len or fit
+        row_len = self.row_len or min(fit, len(self.cells))
         self.drawn_row_len = row_len
         visible_cols = min(row_len, fit)
 
